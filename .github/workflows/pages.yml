@@ -1,0 +1,47 @@
+name: Deploy static site to GitHub Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Build site and fetch gallery images
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, shutil, urllib.request
+          src = Path('index.html').read_text()
+          out = Path('_site')
+          out.mkdir(exist_ok=True)
+          shutil.copy('index.html', out / 'index.html')
+          if Path('images').exists():
+              shutil.copytree('images', out / 'images', dirs_exist_ok=True)
+          paths = sorted(set(re.findall(r"(?:src|href)=[\"'](images/[^\"']+)", src, re.I)))
+          for item in paths:
+              dest = out / item
+              if dest.exists():
+                  continue
+              dest.parent.mkdir(parents=True, exist_ok=True)
+              req = urllib.request.Request('https://florida-painting-design-tov2qj6q.teamily.run/' + item, headers={'User-Agent': 'Mozilla/5.0'})
+              with urllib.request.urlopen(req, timeout=60) as response:
+                  dest.write_bytes(response.read())
+          PY
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
